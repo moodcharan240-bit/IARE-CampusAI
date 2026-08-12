@@ -1,0 +1,198 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ----------------------------------------------------
+    // Helper Functions
+    // ----------------------------------------------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        (userDocExists(request.auth.uid) &&
+         'role' in getUserData() &&
+         getUserData().role == 'admin')
+      );
+    }
+
+    function isParent() {
+      return isAuthenticated() &&
+        userDocExists(request.auth.uid) &&
+        'role' in getUserData() &&
+        getUserData().role == 'parent';
+    }
+
+    function getParentWardRollNo() {
+      let uData = getUserData();
+      return ('wardRollNo' in uData) ? uData.wardRollNo : '';
+    }
+
+    // Helper to verify a specific field is unchanged by non-admins
+    function isFieldUnchanged(field) {
+      return !(field in request.resource.data) ||
+        ((field in resource.data) && request.resource.data[field] == resource.data[field]);
+    }
+
+    // Admin-controlled fields on tickets cannot be modified by students/parents
+    function ticketAdminFieldsUnchanged() {
+      return isFieldUnchanged('userId') &&
+             isFieldUnchanged('rollNo') &&
+             isFieldUnchanged('status') &&
+             isFieldUnchanged('assignedTo') &&
+             isFieldUnchanged('createdAt') &&
+             isFieldUnchanged('adminResponse');
+    }
+
+    // ----------------------------------------------------
+    // 1. User Profiles (/users/{userId})
+    // ----------------------------------------------------
+    match /users/{userId} {
+      // READ: Get individual profile or list all (Admins only for listing)
+      allow get: if isOwner(userId) || isAdmin() || (
+        isParent() && getParentWardRollNo() != '' && (
+          ('studentData' in resource.data && 'rollNo' in resource.data.studentData && resource.data.studentData.rollNo == getParentWardRollNo()) ||
+          ('identifier' in resource.data && resource.data.identifier == getParentWardRollNo())
+        )
+      );
+
+      allow list: if isAdmin();
+
+      // CREATE: Users can create their profile (request.auth.uid == userId), but CANNOT set role to 'admin'
+      allow create: if isAdmin() || (
+        isOwner(userId) &&
+        (!('role' in request.resource.data) || request.resource.data.role != 'admin')
+      );
+
+      // UPDATE: Users can update their profile, but CANNOT modify their role field
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        isFieldUnchanged('role') &&
+        (!('role' in request.resource.data) || request.resource.data.role != 'admin')
+      );
+
+      // DELETE: Admin or owner deleting self
+      allow delete: if isAdmin() || isOwner(userId);
+    }
+
+    // ----------------------------------------------------
+    // 2. Support Tickets (/tickets/{ticketId})
+    // ----------------------------------------------------
+    match /tickets/{ticketId} {
+      // CREATE:
+      // - Student creates ticket with their own canonical userId (request.auth.uid)
+      // - Parent creates ticket for their authorized ward's rollNo
+      // - Admin creates ticket
+      allow create: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          'userId' in request.resource.data &&
+          request.resource.data.userId == request.auth.uid
+        ) ||
+        (
+          isParent() &&
+          getParentWardRollNo() != '' &&
+          'rollNo' in request.resource.data &&
+          request.resource.data.rollNo == getParentWardRollNo()
+        )
+      );
+
+      // READ (GET & LIST):
+      // - Ticket owner (userId == request.auth.uid)
+      // - Parent of authorized ward (ticket rollNo == parent's wardRollNo)
+      // - Admin
+      allow get, list: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          'userId' in resource.data &&
+          resource.data.userId == request.auth.uid
+        ) ||
+        (
+          isParent() &&
+          getParentWardRollNo() != '' &&
+          'rollNo' in resource.data &&
+          resource.data.rollNo == getParentWardRollNo()
+        )
+      );
+
+      // UPDATE:
+      // - Admin can update any field (status, assignment, adminResponse, etc.)
+      // - Students/Parents can update messages/replies ONLY IF admin-controlled fields remain unchanged
+      allow update: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          ticketAdminFieldsUnchanged() && (
+            (
+              'userId' in resource.data &&
+              resource.data.userId == request.auth.uid
+            ) ||
+            (
+              isParent() &&
+              getParentWardRollNo() != '' &&
+              'rollNo' in resource.data &&
+              resource.data.rollNo == getParentWardRollNo()
+            )
+          )
+        )
+      );
+
+      // DELETE: Strictly restricted to Administrators
+      allow delete: if isAdmin();
+    }
+
+    // ----------------------------------------------------
+    // 3. Chat Messages (/chat_messages/{messageId})
+    // ----------------------------------------------------
+    match /chat_messages/{messageId} {
+      // CREATE: Authenticated user creating message with canonical request.auth.uid
+      allow create: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          'userId' in request.resource.data &&
+          request.resource.data.userId == request.auth.uid
+        )
+      );
+
+      // READ (GET & LIST): Message owner (userId == request.auth.uid) or Admin
+      allow get, list: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          'userId' in resource.data &&
+          resource.data.userId == request.auth.uid
+        )
+      );
+
+      // UPDATE: Message owner or Admin, but userId MUST BE IMMUTABLE
+      allow update: if isAuthenticated() && isFieldUnchanged('userId') && (
+        isAdmin() ||
+        (
+          'userId' in resource.data &&
+          resource.data.userId == request.auth.uid
+        )
+      );
+
+      // DELETE: Message owner or Admin
+      allow delete: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          'userId' in resource.data &&
+          resource.data.userId == request.auth.uid
+        )
+      );
+    }
+  }
+}

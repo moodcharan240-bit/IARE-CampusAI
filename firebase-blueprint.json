@@ -1,0 +1,30 @@
+{
+  "entities": {
+    "tickets": {
+      "title": "Campus Support Tickets",
+      "description": "Escalated student/parent tickets submitted to IARE administration",
+      "properties": {
+        "id": { "type": "string", "description": "Unique ticket ID" },
+        "subject": { "type": "string", "description": "Ticket topic/subject" },
+        "description": { "type": "string", "description": "Detailed explanation" },
+        "category": { "type": "string", "description": "Academic, Exam, Hostel, Fee, or General" },
+        "studentId": { "type": "string", "description": "Roll number or user email" },
+        "status": { "type": "string", "description": "open, in_progress, resolved" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["subject", "description", "category", "status"]
+    },
+    "chat_messages": {
+      "title": "Saved Chat Messages",
+      "description": "User conversation logs with IARE Campus AI Assistant",
+      "properties": {
+        "id": { "type": "string", "description": "Message ID" },
+        "role": { "type": "string", "description": "user or assistant" },
+        "text": { "type": "string", "description": "Message content" },
+        "timestamp": { "type": "string", "description": "ISO timestamp" },
+        "userId": { "type": "string", "description": "User email or anon session" }
+      },
+      "required": ["role", "text", "timestamp"]
+    }
+  }
+}

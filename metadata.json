@@ -1,0 +1,6 @@
+{
+  "name": "IARE CampusAI - Institute of Aeronautical Engineering",
+  "description": "Official AI Campus Assistance System exclusively tailored for Institute of Aeronautical Engineering (IARE), Hyderabad. Features NLU, SAMVIDH ERP integration, BuildIT coding queries, CIE/SEE exam timetables, placements, hostel mess, and circular summarization.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
